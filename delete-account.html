@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Delete account</title><link rel="stylesheet" href="style.css"><link rel="icon" href="logo.png"></head>
+<body><main>
+<header><a href="index.html"><img src="logo.png" alt="Sika Trail"></a><nav><a href="privacy.html">Privacy</a></nav></header>
+<h1>Delete your Sika Trail account</h1>
+<p>You can also do this in the app: <strong>Settings → Account → Delete account</strong>. This page is for when you no longer have the app.</p>
+
+<div class="card warn">
+  <strong>Subscriptions are not cancelled by deleting your account.</strong>
+  If you pay for Sika Trail Pro, cancel it first in Google Play
+  (<a href="https://play.google.com/store/account/subscriptions">Google Play → Payments &amp; subscriptions</a>),
+  or you will keep being charged.
+</div>
+
+<div class="card">
+  <strong>What is deleted</strong>
+  <ul>
+    <li>Your account (email address or Google sign-in).</li>
+    <li>Everything synced to our servers: your encrypted records, encryption key backup, devices list and Pro status.</li>
+  </ul>
+  <strong>What is not</strong>
+  <ul>
+    <li>Data on your phone. Uninstall the app, or clear its storage, to remove it.</li>
+  </ul>
+  <span class="muted">Deletion is immediate and permanent. We cannot restore it.</span>
+</div>
+
+<section id="signin" class="card">
+  <strong>Step 1: sign in to prove it's your account</strong>
+  <label for="email">Email</label>
+  <input id="email" type="email" autocomplete="email" inputmode="email">
+  <label for="password">Password (leave empty to get a sign-in link by email)</label>
+  <input id="password" type="password" autocomplete="current-password">
+  <div>
+    <button class="primary" id="signin-btn">Sign in</button>
+    <button class="secondary" id="google-btn">Sign in with Google</button>
+  </div>
+  <p class="muted" id="signin-msg" role="status" aria-live="polite"></p>
+</section>
+
+<section id="confirm" class="card danger hidden">
+  <strong>Step 2: delete</strong>
+  <p>Signed in as <span id="who"></span>.</p>
+  <label style="display:flex;gap:10px;align-items:flex-start;color:inherit">
+    <input type="checkbox" id="understand" style="margin-top:5px">
+    <span>I understand my account and synced data will be permanently deleted, and that this does not cancel a Google Play subscription.</span>
+  </label>
+  <button class="destructive" id="delete-btn" disabled>Delete my account</button>
+  <button class="secondary" id="signout-btn">Sign out</button>
+  <p class="muted" id="delete-msg" role="status" aria-live="polite"></p>
+</section>
+
+<section id="done" class="card hidden" role="status" aria-live="polite">
+  <strong>Your account has been deleted.</strong>
+  <p>Everything we held for it is gone. To remove data on your phone, uninstall Sika Trail or clear its storage.</p>
+</section>
+
+<footer>Questions? <a href="https://github.com/theernestagyemang/sika-trail-site/issues">Open an issue on GitHub</a>.</footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// The publishable key is meant to be public: it only allows what the
+// database's row-level security rules allow. Deletion runs in the
+// delete-account function, which takes the user from their own login token.
+const SUPABASE_URL = 'https://iujrrcldruqskjhveuku.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_rZ3NBj0S3MKVgfBVHRQc-g_g6nj568R';
+const client = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { persistSession: true, detectSessionInUrl: true, flowType: 'pkce' },
+});
+const $ = (id) => document.getElementById(id);
+const here = location.origin + location.pathname;
+
+function show(user) {
+  $('signin').classList.toggle('hidden', !!user);
+  $('confirm').classList.toggle('hidden', !user);
+  if (user) $('who').textContent = user.email || 'your Google account';
+}
+
+client.auth.getSession().then(({ data }) => show(data.session?.user));
+client.auth.onAuthStateChange((_e, session) => show(session?.user));
+
+$('signin-btn').onclick = async () => {
+  const email = $('email').value.trim();
+  const password = $('password').value;
+  if (!email) { $('signin-msg').textContent = 'Enter your email address.'; return; }
+  $('signin-msg').textContent = 'Signing in…';
+  if (password) {
+    const { error } = await client.auth.signInWithPassword({ email, password });
+    $('signin-msg').textContent = error ? 'That email and password did not match.' : '';
+  } else {
+    const { error } = await client.auth.signInWithOtp({
+      email, options: { emailRedirectTo: here, shouldCreateUser: false },
+    });
+    $('signin-msg').textContent = error
+      ? 'We could not send a link. Check the address and try again.'
+      : 'Check your email and open the sign-in link on this device.';
+  }
+};
+
+$('google-btn').onclick = () =>
+  client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here } });
+
+$('understand').onchange = (e) => { $('delete-btn').disabled = !e.target.checked; };
+
+$('delete-btn').onclick = async () => {
+  $('delete-btn').disabled = true;
+  $('delete-msg').textContent = 'Deleting…';
+  const { error } = await client.functions.invoke('delete-account', { body: { confirm: 'DELETE' } });
+  if (error) {
+    $('delete-msg').textContent = 'Something went wrong and nothing was deleted. Please try again.';
+    $('delete-btn').disabled = false;
+    return;
+  }
+  await client.auth.signOut();
+  $('confirm').classList.add('hidden');
+  $('signin').classList.add('hidden');
+  $('done').classList.remove('hidden');
+};
+
+$('signout-btn').onclick = () => client.auth.signOut();
+</script>
+</body></html>
